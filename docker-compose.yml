@@ -1,0 +1,61 @@
+services:
+
+  spark:
+    image: jupyter/pyspark-notebook:latest
+    ports:
+      - "8888:8888"
+    volumes:
+      - ./data/delta-lake:/home/jovyan/delta-lake
+      - ./spark/jobs:/home/jovyan/jobs
+      - ./scripts:/home/jovyan/scripts  
+    command: start.sh tail -f /dev/null
+
+  scylla:
+    image: scylladb/scylla
+    ports:
+      - "9042:9042"
+    volumes:
+      - scylla_data:/var/lib/scylla
+
+  airflow:
+    build: .
+    ports:
+      - "8081:8080"
+    environment:
+      AIRFLOW__CORE__EXECUTOR: SequentialExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: sqlite:////opt/airflow/airflow.db
+
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - ./scripts:/opt/airflow/scripts
+      - ./data/delta-lake:/opt/airflow/delta-lake
+      - airflow_data:/opt/airflow
+    entrypoint: /bin/bash
+    command: -c "
+      airflow db init &&
+      airflow users create --username admin --password admin --firstname Admin --lastname User --role Admin --email admin@example.com || true &&
+      exec airflow webserver"
+    depends_on:
+      - spark
+      - scylla
+
+  airflow-scheduler:
+    build: .
+    environment:
+      AIRFLOW__CORE__EXECUTOR: SequentialExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: sqlite:////opt/airflow/airflow.db
+      AIRFLOW__CORE__FERNET_KEY: "d0pPcmx4cVJ1bWZ2bFZkZ1FvR2JpS2xOeW5yQ0RzT2VhM3M="
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - ./scripts:/opt/airflow/scripts
+      - airflow_data:/opt/airflow
+    entrypoint: /bin/bash
+    command: -c "airflow scheduler"
+    depends_on:
+      - airflow
+
+volumes:
+  scylla_data:
+  airflow_data:
